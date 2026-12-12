@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dünya Hava Durumu</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #172033;
+    --muted: #65728a;
+    --surface: rgba(255,255,255,.96);
+    --line: #e5eaf2;
+    --blue: #1769e0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); }
+  #map { height: 100%; width: 100%; background: #e8edf4; }
+
+  .topbar {
+    position: absolute; z-index: 1100; top: 14px; left: 50%; transform: translateX(-50%);
+    width: min(640px, calc(100% - 150px)); display: flex; align-items: flex-start; gap: 8px;
+  }
+  .search-wrap { position: relative; flex: 1; min-width: 0; }
+  #searchForm {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 15px;
+    background: var(--surface); border: 1px solid rgba(220,226,236,.9); border-radius: 15px;
+    box-shadow: 0 4px 18px rgba(20,35,60,.17); backdrop-filter: blur(10px);
+  }
+  #placeSearch { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; color: var(--ink); }
+  #searchButton, #locateButton {
+    border: 0; border-radius: 11px; color: white; background: var(--blue); cursor: pointer;
+    font-weight: 650; box-shadow: 0 2px 8px rgba(23,105,224,.22);
+  }
+  #searchButton { padding: 10px 14px; white-space: nowrap; }
+  #locateButton {
+    position: absolute; z-index: 1100; top: 14px; right: 14px; width: 48px; height: 48px;
+    display: grid; place-items: center; font-size: 22px; background: #fff; color: #1d3558;
+    border: 1px solid #e0e6ef; box-shadow: 0 4px 18px rgba(20,35,60,.2); border-radius: 14px;
+  }
+  #searchButton:hover, #locateButton:hover { filter: brightness(.96); }
+  #searchButton:disabled, #locateButton:disabled { opacity: .6; cursor: wait; }
+  #searchResults {
+    display: none; position: absolute; top: calc(100% + 7px); left: 0; right: 0; max-height: min(55vh, 390px);
+    overflow-y: auto; background: white; border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(20,35,60,.2); padding: 5px;
+  }
+  #searchResults.open { display: block; }
+  .search-result {
+    display: block; width: 100%; border: 0; border-radius: 9px; padding: 11px 12px; background: white;
+    text-align: left; color: var(--ink); cursor: pointer; font: inherit; font-size: 13px; line-height: 1.35;
+  }
+  .search-result:hover { background: #f0f5ff; }
+  .search-result small { display: block; color: var(--muted); margin-top: 3px; }
+  .search-foot { color: #7a8496; font-size: 10px; padding: 7px 11px 5px; }
+
+  #hint {
+    position: absolute; top: 76px; left: 50%; transform: translateX(-50%); z-index: 900;
+    background: rgba(255,255,255,.92); padding: 8px 14px; border-radius: 20px; font-size: 13px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.14); pointer-events: none; text-align: center; max-width: calc(100% - 28px);
+  }
+  .w { min-width: 210px; max-width: 270px; line-height: 1.5; }
+  .w h3 { margin: 0 0 4px; font-size: 15px; }
+  .w .temp { font-size: 28px; font-weight: 700; }
+  .w .row { font-size: 13px; color: #333; }
+  .w .coord { font-size: 11px; color: #777; margin-top: 4px; }
+  .more-button {
+    display: block; width: 100%; border: 0; border-radius: 9px; margin-top: 10px; padding: 10px 12px;
+    background: #1769e0; color: white; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .more-button:hover { background: #0e56bd; }
+
+  #forecastOverlay {
+    position: fixed; inset: 0; z-index: 3000; display: none; overflow-y: auto;
+    background: #f3f6fb; padding: 0; color: var(--ink);
+  }
+  #forecastOverlay.visible { display: block; }
+  .forecast-header {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 14px;
+    padding: 17px clamp(16px, 4vw, 42px); color: white;
+    background: linear-gradient(115deg, #123b70, #1769c9 65%, #3286dc);
+    box-shadow: 0 3px 14px rgba(14,43,83,.2);
+  }
+  .forecast-heading { min-width: 0; flex: 1; }
+  #forecastTitle { margin: 0; font-size: clamp(18px, 3vw, 25px); line-height: 1.2; overflow-wrap: anywhere; }
+  #forecastSubtitle { margin-top: 5px; font-size: 12px; opacity: .83; }
+  #localClock { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #localClock strong { display: block; font-size: 19px; }
+  #localClock small { display: block; font-size: 11px; opacity: .82; }
+  #closeForecast {
+    flex: 0 0 auto; width: 42px; height: 42px; border: 1px solid rgba(255,255,255,.3); border-radius: 12px;
+    background: rgba(255,255,255,.14); color: white; font-size: 24px; cursor: pointer;
+  }
+  .forecast-content { width: min(1100px, 100%); margin: 0 auto; padding: 22px clamp(12px, 3vw, 28px) 38px; }
+  .forecast-intro { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  #forecastStatus { padding: 24px 16px; color: var(--muted); text-align: center; }
+  #forecastGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+  .day-card {
+    min-width: 0; padding: 15px; border: 1px solid #e3e9f2; border-radius: 17px;
+    background: white; box-shadow: 0 3px 13px rgba(26,48,78,.06);
+  }
+  .day-title { font-weight: 750; font-size: 15px; margin-bottom: 12px; text-transform: capitalize; }
+  .periods { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .period { min-width: 0; padding: 11px; background: #f5f8fc; border-radius: 12px; }
+  .period-name { color: #53627a; font-size: 12px; font-weight: 700; }
+  .period-icon { font-size: 25px; margin: 5px 0 1px; }
+  .period-temp { font-weight: 750; font-size: 23px; line-height: 1.2; }
+  .period-desc { min-height: 32px; color: #53627a; font-size: 11px; margin-top: 4px; }
+  .period-detail { margin-top: 7px; font-size: 11px; color: #65728a; line-height: 1.5; }
+  .forecast-source { margin-top: 18px; color: #818b9b; text-align: center; font-size: 11px; }
+  .forecast-error { color: #a52e2e !important; }
+
+  @media (max-width: 620px) {
+    .topbar { top: 10px; left: 10px; transform: none; width: calc(100% - 74px); }
+    #locateButton { top: 10px; right: 10px; width: 46px; height: 46px; }
+    #hint { top: 66px; font-size: 12px; }
+    .forecast-header { gap: 9px; padding: 13px 12px; }
+    #localClock strong { font-size: 16px; }
+    #localClock small { font-size: 9px; }
+    #closeForecast { width: 38px; height: 38px; }
+    #forecastGrid { grid-template-columns: 1fr; }
+    .forecast-content { padding-top: 15px; }
+  }
+  @media (max-width: 370px) {
+    #searchButton { padding: 10px; font-size: 12px; }
+    #placeSearch { font-size: 13px; }
+    .period { padding: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="search-wrap">
+    <form id="searchForm" autocomplete="off">
+      <input id="placeSearch" type="search" placeholder="Dünya üzerinde şehir veya yer ara..." aria-label="Konum ara">
+      <button id="searchButton" type="submit">Ara</button>
+    </form>
+    <div id="searchResults" role="listbox" aria-label="Arama sonuçları"></div>
+  </div>
+</div>
+<button id="locateButton" type="button" title="Anlık konumuma git" aria-label="Anlık konumuma git">◎</button>
+<div id="hint">Hava durumunu görmek için haritada bir noktaya dokun veya yukarıdan yer ara</div>
+<div id="map"></div>
+
+<section id="forecastOverlay" aria-hidden="true">
+  <header class="forecast-header">
+    <div class="forecast-heading">
+      <h1 id="forecastTitle">7 Günlük Hava Durumu</h1>
+      <div id="forecastSubtitle">Sabah 09.00 · Akşam 21.00</div>
+    </div>
+    <div id="localClock"><strong>--:--:--</strong><small>Yerel saat</small></div>
+    <button id="closeForecast" type="button" aria-label="Kapat">×</button>
+  </header>
+  <main class="forecast-content">
+    <p class="forecast-intro">Tahminler seçilen konumun yerel saatine göre sabah 09.00 ve akşam 21.00 için gösterilir.</p>
+    <div id="forecastStatus">Tahminler yükleniyor...</div>
+    <div id="forecastGrid"></div>
+    <div class="forecast-source">Hava durumu verileri: Open-Meteo · Harita ve konum arama: OpenStreetMap</div>
+  </main>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+'use strict';
+
+const map = L.map('map', { worldCopyJump: true }).setView([39, 35], 4);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+const kodlar = {
+  0: ['Açık', '☀️'], 1: ['Çoğunlukla açık', '🌤️'], 2: ['Parçalı bulutlu', '⛅'],
+  3: ['Kapalı', '☁️'], 45: ['Sisli', '🌫️'], 48: ['Kırağılı sis', '🌫️'],
+  51: ['Hafif çise', '🌦️'], 53: ['Çise', '🌦️'], 55: ['Yoğun çise', '🌦️'],
+  56: ['Dondurucu çise', '🌧️'], 57: ['Yoğun dondurucu çise', '🌧️'],
+  61: ['Hafif yağmur', '🌧️'], 63: ['Yağmur', '🌧️'], 65: ['Şiddetli yağmur', '🌧️'],
+  66: ['Dondurucu yağmur', '🌧️'], 67: ['Şiddetli dondurucu yağmur', '🌧️'],
+  71: ['Hafif kar', '🌨️'], 73: ['Kar', '🌨️'], 75: ['Yoğun kar', '❄️'],
+  77: ['Kar taneleri', '❄️'], 80: ['Hafif sağanak', '🌦️'], 81: ['Sağanak', '🌧️'],
+  82: ['Şiddetli sağanak', '⛈️'], 85: ['Kar sağanağı', '🌨️'], 86: ['Yoğun kar sağanağı', '❄️'],
+  95: ['Gök gürültülü fırtına', '⛈️'], 96: ['Dolu ile fırtına', '⛈️'], 99: ['Şiddetli dolu ile fırtına', '⛈️']
+};
+
+let marker = null;
+let selectedLocation = null;
+let activeForecastTimezone = 'Europe/Istanbul';
+let clockTimer = null;
+let searchTimer = null;
+let searchRequestId = 0;
+let forecastRequestId = 0;
+
+// Nominatim herkese açık sunucusuna saniyede birden fazla istek göndermemek için istekleri sıraya al.
+let nominatimQueue = Promise.resolve();
+let lastNominatimRequest = 0;
+function nominatimFetch(url) {
+  const run = async () => {
+    const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequest));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    lastNominatimRequest = Date.now();
+    const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!response.ok) throw new Error('Konum servisi yanıt vermedi.');
+    return response.json();
+  };
+  const request = nominatimQueue.then(run, run);
+  nominatimQueue = request.catch(() => {});
+  return request;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[ch]);
+}
+
+async function yerAdi(lat, lon) {
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2', zoom: '10', 'accept-language': 'tr', lat: String(lat), lon: String(lon)
+    });
+    const result = await nominatimFetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+    return result.display_name || null;
+  } catch (error) {
+    console.warn('Konum adı alınamadı:', error);
+    return null;
+  }
+}
+
+async function havaGetir(lat, lon) {
+  const params = new URLSearchParams({
+    latitude: String(lat),
+    longitude: String(lon),
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure',
+    timezone: 'auto'
+  });
+  const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+  if (!response.ok) throw new Error('Hava durumu servisi yanıt vermedi.');
+  return response.json();
+}
+
+function kisaYerAdi(name) {
+  return name ? name.split(',').slice(0, 2).join(',') : 'Seçilen nokta';
+}
+
+async function goster(lat, lng, knownName = null) {
+  const la = Number(lat.toFixed(4));
+  const lo = Number(lng.toFixed(4));
+  selectedLocation = { lat: la, lon: lo, name: knownName || 'Seçilen nokta' };
+
+  if (marker) map.removeLayer(marker);
+  marker = L.marker([la, lo]).addTo(map)
+    .bindPopup('<div class="w">Hava durumu yükleniyor...</div>').openPopup();
+  const currentMarker = marker;
+
+  try {
+    const [weather, address] = await Promise.all([
+      havaGetir(la, lo),
+      knownName ? Promise.resolve(knownName) : yerAdi(la, lo)
+    ]);
+    if (marker !== currentMarker) return;
+    const c = weather.current;
+    const [description, icon] = kodlar[c.weather_code] || ['Bilinmiyor', '❔'];
+    const place = address || 'Seçilen nokta';
+    selectedLocation.name = place;
+    currentMarker.setPopupContent(`
+      <div class="w">
+        <h3>${escapeHtml(kisaYerAdi(place))}</h3>
+        <div class="temp">${icon} ${Math.round(c.temperature_2m)}°C</div>
+        <div class="row">${escapeHtml(description)}</div>
+        <div class="row">Hissedilen: ${Math.round(c.apparent_temperature)}°C</div>
+        <div class="row">Nem: %${c.relative_humidity_2m}</div>
+        <div class="row">Rüzgar: ${c.wind_speed_10m} km/sa (${c.wind_direction_10m}°)</div>
+        <div class="row">Basınç: ${Math.round(c.surface_pressure)} hPa</div>
+        <div class="row">Yağış: ${c.precipitation} mm</div>
+        <div class="coord">${la}, ${lo}</div>
+        <button class="more-button" type="button" data-more-forecast="1">Daha çok göster · 7 günlük tahmin</button>
+      </div>`);
+    currentMarker.openPopup();
+  } catch (error) {
+    console.error(error);
+    if (marker === currentMarker) {
+      currentMarker.setPopupContent('<div class="w">Hava durumu alınamadı. İnternet bağlantını kontrol et.</div>');
+    }
+  }
+}
+
+map.on('click', event => {
+  const point = map.wrapLatLng(event.latlng);
+  goster(point.lat, point.lng);
+});
+
+// Leaflet popup içindeki buton için olay dinleyicisi.
+document.addEventListener('click', event => {
+  const button = event.target.closest('[data-more-forecast]');
+  if (button && selectedLocation) haftalikTahminiGoster(selectedLocation);
+});
+
+function konumaGit() {
+  const button = document.getElementById('locateButton');
+  const hint = document.getElementById('hint');
+  if (!('geolocation' in navigator)) {
+    hint.textContent = 'Bu tarayıcı konum özelliğini desteklemiyor.';
+    return;
+  }
+  button.disabled = true;
+  button.textContent = '…';
+  hint.textContent = 'Anlık konumun alınıyor...';
+  navigator.geolocation.getCurrentPosition(position => {
+    const { latitude, longitude } = position.coords;
+    map.setView([latitude, longitude], 11);
+    goster(latitude, longitude);
+    hint.textContent = 'Anlık konumun haritada gösteriliyor';
+    button.disabled = false;
+    button.textContent = '◎';
+  }, error => {
+    const message = error.code === 1
+      ? 'Konum izni verilmedi. Tarayıcı ayarlarından konum iznini açabilirsin.'
+      : 'Konum alınamadı. Haritadan bir nokta seçebilir veya yer arayabilirsin.';
+    hint.textContent = message;
+    button.disabled = false;
+    button.textContent = '◎';
+  }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 });
+}
+
+document.getElementById('locateButton').addEventListener('click', konumaGit);
+
+const searchInput = document.getElementById('placeSearch');
+const searchResults = document.getElementById('searchResults');
+const searchButton = document.getElementById('searchButton');
+
+function sonucListesiniKapat() {
+  searchResults.classList.remove('open');
+  searchResults.innerHTML = '';
+}
+
+function sonucGoster(places) {
+  if (!places.length) {
+    searchResults.innerHTML = '<div class="search-foot">Sonuç bulunamadı. Farklı bir isim deneyebilirsin.</div>';
+    searchResults.classList.add('open');
+    return;
+  }
+  searchResults.innerHTML = places.map((place, index) => {
+    const display = escapeHtml(place.display_name || 'İsimsiz konum');
+    const primary = escapeHtml((place.display_name || '').split(',').slice(0, 2).join(','));
+    return `<button type="button" class="search-result" data-result-index="${index}">${primary}<small>${display}</small></button>`;
+  }).join('') + '<div class="search-foot">Arama: OpenStreetMap Nominatim</div>';
+  searchResults.classList.add('open');
+  searchResults._places = places;
+}
+
+async function konumAra(query) {
+  const requestId = ++searchRequestId;
+  searchButton.disabled = true;
+  searchButton.textContent = '...';
+  try {
+    const params = new URLSearchParams({
+      q: query, format: 'jsonv2', limit: '6', addressdetails: '1', 'accept-language': 'tr'
+    });
+    const places = await nominatimFetch(`https://nominatim.openstreetmap.org/search?${params}`);
+    if (requestId !== searchRequestId) return;
+    sonucGoster(places);
+  } catch (error) {
+    if (requestId === searchRequestId) {
+      searchResults.innerHTML = '<div class="search-foot">Arama yapılamadı. Biraz sonra tekrar dene.</div>';
+      searchResults.classList.add('open');
+    }
+  } finally {
+    if (requestId === searchRequestId) {
+      searchButton.disabled = false;
+      searchButton.textContent = 'Ara';
+    }
+  }
+}
+
+document.getElementById('searchForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const query = searchInput.value.trim();
+  if (query.length < 2) {
+    searchInput.focus();
+    return;
+  }
+  konumAra(query);
+});
+
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  const query = searchInput.value.trim();
+  if (query.length < 3) {
+    sonucListesiniKapat();
+    return;
+  }
+  searchTimer = setTimeout(() => konumAra(query), 750);
+});
+
+searchResults.addEventListener('click', event => {
+  const resultButton = event.target.closest('[data-result-index]');
+  if (!resultButton) return;
+  const place = searchResults._places?.[Number(resultButton.dataset.resultIndex)];
+  if (!place) return;
+  const lat = Number(place.lat);
+  const lon = Number(place.lon);
+  const name = place.display_name || 'Seçilen nokta';
+  sonucListesiniKapat();
+  searchInput.value = name.split(',').slice(0, 2).join(',');
+  map.setView([lat, lon], 11);
+  goster(lat, lon, name);
+});
+
+document.addEventListener('click', event => {
+  if (!event.target.closest('.search-wrap')) sonucListesiniKapat();
+});
+
+function saatFormatla(timezone) {
+  try {
+    return new Intl.DateTimeFormat('tr-TR', {
+      timeZone: timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date());
+  }
+}
+
+function saatDiliminiGuncelle(timezone) {
+  activeForecastTimezone = timezone || 'UTC';
+  const clock = document.getElementById('localClock');
+  const update = () => {
+    let zone = activeForecastTimezone;
+    try {
+      const parts = new Intl.DateTimeFormat('tr-TR', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date());
+      zone = parts.find(part => part.type === 'timeZoneName')?.value || zone;
+    } catch {}
+    clock.innerHTML = `<strong>${saatFormatla(activeForecastTimezone)}</strong><small>Yerel saat · ${escapeHtml(zone)}</small>`;
+  };
+  update();
+  if (clockTimer) clearInterval(clockTimer);
+  clockTimer = setInterval(update, 1000);
+}
+
+function tarihBasligi(dateText, timezone) {
+  // Tarih anahtarı zaten seçilen yerin yerel takvim günüdür; UTC öğleni tarih kaymasını önler.
+  const date = new Date(`${dateText}T12:00:00Z`);
+  return new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long'
+  }).format(date);
+}
+
+function saatlikKaydiBul(hourly, date, targetHour) {
+  const prefix = `${date}T`;
+  let bestIndex = -1;
+  let bestDifference = Infinity;
+  hourly.time.forEach((time, index) => {
+    if (!time.startsWith(prefix)) return;
+    const hour = Number(time.slice(11, 13));
+    const difference = Math.abs(hour - targetHour);
+    if (difference < bestDifference) {
+      bestDifference = difference;
+      bestIndex = index;
+    }
+  });
+  // Hedef saat için saatlik veri yoksa, aynı gün içindeki en yakın saat kullanılır.
+  return bestIndex >= 0 && bestDifference <= 2 ? bestIndex : -1;
+}
+
+function donusumDegeri(value, suffix = '') {
+  return value === null || value === undefined ? '—' : `${Math.round(value)}${suffix}`;
+}
+
+function tahminKartiOlustur(date, title, index, hourly) {
+  if (index < 0) {
+    return `<div class="period"><div class="period-name">${title}</div><div class="period-desc">Bu saat için tahmin verisi yok</div></div>`;
+  }
+  const code = hourly.weather_code[index];
+  const [description, icon] = kodlar[code] || ['Bilinmiyor', '❔'];
+  const temp = donusumDegeri(hourly.temperature_2m[index], '°');
+  const feels = donusumDegeri(hourly.apparent_temperature[index], '°C');
+  const rain = donusumDegeri(hourly.precipitation_probability[index], '%');
+  const wind = donusumDegeri(hourly.wind_speed_10m[index], ' km/sa');
+  return `
+    <div class="period">
+      <div class="period-name">${title}</div>
+      <div class="period-icon">${icon}</div>
+      <div class="period-temp">${temp}C</div>
+      <div class="period-desc">${escapeHtml(description)}</div>
+      <div class="period-detail">Hissedilen: ${feels}<br>Yağış ihtimali: ${rain}<br>Rüzgar: ${wind}</div>
+    </div>`;
+}
+
+async function haftalikTahminiGoster(location) {
+  const overlay = document.getElementById('forecastOverlay');
+  const status = document.getElementById('forecastStatus');
+  const grid = document.getElementById('forecastGrid');
+  const title = document.getElementById('forecastTitle');
+  const subtitle = document.getElementById('forecastSubtitle');
+  const requestId = ++forecastRequestId;
+
+  title.textContent = kisaYerAdi(location.name);
+  subtitle.textContent = '7 günlük tahmin · Sabah 09.00 ve akşam 21.00';
+  status.textContent = '7 günlük tahmin yükleniyor...';
+  status.classList.remove('forecast-error');
+  grid.innerHTML = '';
+  overlay.classList.add('visible');
+  overlay.setAttribute('aria-hidden', 'false');
+
+  try {
+    const params = new URLSearchParams({
+      latitude: String(location.lat),
+      longitude: String(location.lon),
+      hourly: 'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,weather_code,wind_speed_10m',
+      forecast_days: '7',
+      past_hours: '24',
+      timezone: 'auto'
+    });
+    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+    if (!response.ok) throw new Error('Tahmin servisi şu anda yanıt vermiyor.');
+    const data = await response.json();
+    if (requestId !== forecastRequestId) return;
+
+    const hourly = data.hourly;
+    const timezone = data.timezone || 'UTC';
+    saatDiliminiGuncelle(timezone);
+    const dateSet = new Set(hourly.time.map(time => time.slice(0, 10)));
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+    const dates = [...dateSet].filter(date => date >= today).sort().slice(0, 7);
+
+    if (!dates.length) throw new Error('Bu konum için tahmin verisi bulunamadı.');
+    grid.innerHTML = dates.map(date => {
+      const morningIndex = saatlikKaydiBul(hourly, date, 9);
+      const eveningIndex = saatlikKaydiBul(hourly, date, 21);
+      return `
+        <article class="day-card">
+          <div class="day-title">${escapeHtml(tarihBasligi(date, timezone))}</div>
+          <div class="periods">
+            ${tahminKartiOlustur(date, 'Sabah · 09.00', morningIndex, hourly)}
+            ${tahminKartiOlustur(date, 'Akşam · 21.00', eveningIndex, hourly)}
+          </div>
+        </article>`;
+    }).join('');
+    status.textContent = '';
+  } catch (error) {
+    if (requestId !== forecastRequestId) return;
+    console.error(error);
+    status.textContent = error.message || 'Tahminler alınamadı. İnternet bağlantını kontrol et.';
+    status.classList.add('forecast-error');
+  }
+}
+
+function tahminiKapat() {
+  document.getElementById('forecastOverlay').classList.remove('visible');
+  document.getElementById('forecastOverlay').setAttribute('aria-hidden', 'true');
+}
+document.getElementById('closeForecast').addEventListener('click', tahminiKapat);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') tahminiKapat();
+});
+
+// İlk açılışta önceki sürümdeki gibi cihaz konumu istenir.
+if ('geolocation' in navigator) {
+  navigator.geolocation.getCurrentPosition(position => {
+    const { latitude, longitude } = position.coords;
+    map.setView([latitude, longitude], 10);
+    goster(latitude, longitude);
+    document.getElementById('hint').textContent = 'Hava durumunu görmek için haritada başka bir noktaya da dokunabilirsin';
+  }, () => {
+    document.getElementById('hint').textContent = 'Konum alınamadı. Haritadan bir nokta seç veya üstteki arama çubuğunu kullan.';
+  }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+}
+</script>
+</body>
+</html>
