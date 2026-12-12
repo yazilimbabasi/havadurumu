@@ -1,0 +1,16 @@
+{
+  "name": "Dünya Hava Durumu",
+  "short_name": "Hava Durumu",
+  "description": "Haritadan dünya üzerindeki herhangi bir yerin hava durumunu ve 7 günlük tahminini gör.",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f6fb",
+  "theme_color": "#1769e0",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
